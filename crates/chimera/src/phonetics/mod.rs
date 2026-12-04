@@ -75,6 +75,31 @@ pub struct Segment {
     /// before ğ, "dağ" [daː]); None: as they give. An explicit `dur` wins.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub length: Option<f64>,
+    /// no audible release (IPA ̚, checked-tone coda stops p̚ t̚ k̚): oral closure holds with glottal
+    /// shutoff and no glottal abduction puff
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub unreleased: Option<bool>,
+    /// secondary labialization (IPA ʷ, e.g. Cantonese kʷ kʷʰ gʷ ŋʷ)
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub labialized: Option<bool>,
+    /// syllabic consonant (IPA ̩ / ̍, e.g. Sinitic m̩ n̩ ŋ̍): acts as a tone-bearing nucleus
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub syllabic: Option<bool>,
+    /// creaky / glottalized phonation (IPA ̰ / ˀ)
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub creaky: Option<bool>,
+    /// prenasalized voiced stop/affricate onset (IPA ᵐb ⁿd ᵑg, Southern Min / Leizhou Min)
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub prenasal: Option<bool>,
+    /// Chao 5-level tone contour points (1..=5, e.g. [5, 5], [3, 5], [2, 1], [5])
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub tone: Option<Vec<u8>>,
+    /// narrow front/back articulatory shift (+ fronted ̟, - retracted ̠)
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub front_shift: Option<f64>,
+    /// narrow height articulatory shift (+ raised ̝, - lowered ̞)
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub height_shift: Option<f64>,
 }
 
 impl Segment {

@@ -2015,9 +2015,17 @@ input[type="range"]::-moz-range-thumb {
 }
 
 .vowel-pick,
-.lang-pick {
+.lang-pick,
+.mode-chips,
+.pad-tools {
   display: flex;
+  align-items: center;
   gap: 4px;
+  flex-wrap: wrap;
+}
+
+.pad-tools {
+  gap: 8px;
 }
 
 .ipa-chip {
@@ -2026,86 +2034,80 @@ input[type="range"]::-moz-range-thumb {
   padding: 0 8px;
 }
 
-/* the chart is as tall as its table; it scrolls sideways when the screen is narrower than it */
-.s-chart .chart-scroll {
-  padding: 2px 12px 8px;
-  overflow-x: auto;
+.ipa-preview {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 4px 8px;
+  border: 1px solid var(--frame);
+  min-width: 0;
 }
 
-.ipa-chart {
-  width: 100%;
-  min-width: 600px;
-  border-collapse: collapse;
-  table-layout: fixed;
+.ipa-preview-text {
+  flex: 1;
+  min-width: 0;
+  font-size: 13px;
+  color: var(--text);
+  letter-spacing: 0.03em;
+  word-break: break-word;
 }
 
-.ipa-chart thead th:first-child,
-.ipa-chart tbody th {
-  width: 74px;
-  overflow: hidden;
-  text-overflow: ellipsis;
+/* Sinitic narrow-IPA & 5-level Chao tone pad */
+.sinitic-pad {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 4px 12px 8px;
 }
 
-.ipa-chart th {
+.sinitic-row {
+  display: grid;
+  grid-template-columns: 74px minmax(0, 1fr);
+  gap: 6px;
+  align-items: start;
+}
+
+.sinitic-row-label {
   font-size: 11px;
   font-weight: 500;
-  letter-spacing: 0.1em;
+  letter-spacing: 0.06em;
   text-transform: uppercase;
   color: var(--text-dim);
-  padding: 1px 3px;
+  padding-top: 3px;
   white-space: nowrap;
-  text-align: center;
 }
 
-.ipa-chart tbody th {
-  text-align: left;
+.sinitic-keys {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 3px;
 }
 
-/* column headings fit their column at the chart's narrowest (600 px), instead of running together */
-.ipa-chart thead th {
-  padding: 1px 0;
-  letter-spacing: 0.05em;
-}
-
-.ipa-chart td {
-  border: 1px solid var(--frame);
-  padding: 0 1px;
-  text-align: center;
-  height: 22px;
-}
-
-.ipa-chart button.ipa {
+.sinitic-key {
   background: transparent;
-  border: 0;
+  border: 1px solid var(--frame);
   border-radius: 0;
-  color: var(--ink);
+  color: var(--text);
   font-family: var(--font);
-  font-size: 15px;
-  line-height: 1.05;
-  padding: 0 4px;
+  font-size: 14px;
+  line-height: 1.1;
+  min-width: 24px;
+  height: 22px;
+  padding: 0 5px;
   text-transform: none;
   letter-spacing: 0;
   cursor: pointer;
 }
 
-.ipa-chart button.ipa:hover {
-  background: transparent;
+.sinitic-key:hover {
+  border-color: var(--blue);
   color: var(--white);
   text-shadow: 0 0 3px rgba(238, 246, 248, 0.6);
 }
 
-/* the old rule fixed buttons and gaps at 26 px square, which made the chart taller than its screen */
-.ipa-chart button.ipa,
-.ipa-chart .ipa-empty {
-  width: auto;
-  min-width: 1.3em;
-  height: 20px;
-}
-
-.ipa-chart button.ipa.now {
+.sinitic-key.now {
   color: var(--green);
-  outline: 1px solid var(--green);
-  outline-offset: 1px;
+  border-color: var(--green);
   box-shadow: 0 0 6px rgba(91, 227, 129, 0.5);
   text-shadow: 0 0 3px rgba(91, 227, 129, 0.7);
 }

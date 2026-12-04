@@ -1,43 +1,43 @@
 /**
- * Main-thread speech planning: text/IPA → phrases → gestural plan → worklet. In the plugin Rust plans
- * and plays, and this follows what it says (docs/plugin.md, "Speak").
+ * Main-thread Sinitic TTS speech planning: narrow IPA / Jyutping++ / Tâi-lô → phrases → gestural plan → worklet.
  */
 import { create } from "zustand";
 import { inPlugin } from "../audio/pluginBridge.ts";
-import type { BodyMix } from "../wasm/types.ts";
-import { EnglishG2P, MandarinLexicon, finnishPhrases, turkishPhrases, type Lang, type Phrase } from "../wasm/engine.ts";
-import { tokenizeIpa } from "../wasm/engine.ts";
-import { planPhrases, type Plan, type Segment } from "../wasm/engine.ts";
+import type { BodyMix, Gesture } from "../wasm/types.ts";
+import { EnglishG2P, finnishPhrases, planPhrases, tokenizeIpa, turkishPhrases, type Lang, type Plan, type Phrase, type Segment } from "../wasm/engine.ts";
 import { engine } from "../audio/AudioEngine.ts";
-import type { Gesture } from "../wasm/types.ts";
-import { ipaPhraseTexts } from "./skipped.ts";
+import { ipaPhraseEntries } from "./skipped.ts";
 import { wordSpans, type WordSpan } from "./words.ts";
+import { DEFAULT_SINITIC_IPA, toNarrowIpa, type SiniticInputMode } from "./sinitic.ts";
 
 export const g2p = new EnglishG2P();
-/** the Mandarin front end's lexicon, loaded when lyrics first have Han characters */
-export const zh = new MandarinLexicon();
+
+const CHAO_BAR = ["", "˩", "˨", "˧", "˦", "˥"];
 
 interface SpeechState {
   text: string;
-  /** the text is IPA */
+  /** active input mode: narrow IPA, Jyutping++, or Tâi-lô */
+  inputMode: SiniticInputMode;
+  /** kept for plugin compatibility: true when speaking narrow IPA */
   ipa: boolean;
   rate: number;
   /** in the plugin: the lines a note says, and the next one */
   lines: string[];
   cursor: number;
-  edit: (e: { text?: string; ipa?: boolean; rate?: number }) => void;
+  edit: (e: { text?: string; ipa?: boolean; inputMode?: SiniticInputMode; rate?: number }) => void;
   setCursor: (i: number) => void;
 }
 
 export const useSpeech = create<SpeechState>((set) => ({
-  text: "Hello. Can you hear me?",
-  ipa: false,
+  text: DEFAULT_SINITIC_IPA,
+  inputMode: "ipa",
+  ipa: true,
   rate: 1,
   lines: [],
   cursor: 0,
   edit: (e) => {
     set(e);
-    if (inPlugin) engine.pluginSpeech(e);
+    if (inPlugin) engine.pluginSpeech({ text: e.text, ipa: e.ipa, rate: e.rate });
   },
   setCursor: (i) => {
     set({ cursor: i });
@@ -75,28 +75,92 @@ export function currentPlan(): SpokenPlan | null {
   return current;
 }
 
-export function ipaToPhrases(text: string): Phrase[] {
-  return ipaPhraseTexts(text).map((p) => ({ segments: tokenizeIpa(p), intonation: "statement" as const, pause: 0.3, words: [] }));
+export function ipaToPhrases(text: string): { segments: Segment[]; intonation: "statement" | "question" | "flat"; pause: number; words: string[] }[] {
+  return ipaPhraseEntries(text)
+    .map((p) => ({
+      segments: tokenizeIpa(p.text),
+      intonation: p.intonation,
+      pause: p.pause,
+      words: [],
+    }))
+    .filter((p) => p.segments.length > 0);
 }
 
+/** Render narrow IPA segments (including diacritics and 5-level Chao tone bars) for live display. */
 export function transcribe(phrases: { segments: Segment[]; intonation?: string }[]): string {
-  return phrases.map((p) => p.segments.map((s) => (s.stress === 1 ? "ˈ" : s.stress === 2 ? "ˌ" : "") + s.ipa + (s.wordEnd ? " " : "")).join("").trim() + (p.intonation === "question" ? "?" : "")).join(" | ");
+  return phrases
+    .map((p) => {
+      const segs = p.segments;
+      let out = "";
+      let pendingTone = "";
+      for (let i = 0; i < segs.length; i++) {
+        const s = segs[i];
+        if (s.ipa === "_") {
+          out += ", ";
+          continue;
+        }
+        let tok = "";
+        if (s.stress === 1) tok += "ˈ";
+        else if (s.stress === 2) tok += "ˌ";
+        if (s.prenasal) tok += s.ipa === "b" ? "ᵐ" : s.ipa === "g" ? "ᵑ" : "ⁿ";
+        tok += s.ipa;
+        if (s.nasalized) tok += "\u0303";
+        if (s.syllabic) tok += s.ipa === "ŋ" ? "\u030D" : "\u0329";
+        if (s.creaky) tok += "\u0330";
+        if (s.labialized) tok += "ʷ";
+        if (s.palatalized) tok += "ʲ";
+        if (s.aspirated) tok += "ʰ";
+        if (s.breathy) tok += "ʱ";
+        if (s.unreleased) tok += "\u031A";
+        if (s.length && s.length >= 1.5) tok += "ː";
+        else if (s.length && s.length >= 1.2) tok += "ˑ";
+        if (s.tone && s.tone.length) {
+          pendingTone = s.tone.map((lv) => CHAO_BAR[lv] ?? "").join("");
+        }
+        out += tok;
+        if (s.wordEnd || i === segs.length - 1) {
+          if (pendingTone) {
+            out += pendingTone;
+            pendingTone = "";
+          }
+          if (s.wordEnd) out += " ";
+        }
+      }
+      return out.trim() + (p.intonation === "question" ? "?" : "");
+    })
+    .join(" | ");
 }
 
-export function speakPhrases(phrases: { segments: Segment[]; intonation?: "statement" | "question" | "flat"; pause?: number; words?: string[] }[], o: { body: BodyMix; rate: number; f0: number; englishSpeech?: boolean }): SpokenPlan {
+export function speakPhrases(
+  phrases: { segments: Segment[]; intonation?: "statement" | "question" | "flat"; pause?: number; words?: string[] }[],
+  o: { body: BodyMix; rate: number; f0: number; englishSpeech?: boolean; siniticIpa?: boolean },
+): SpokenPlan {
   const plan = planPhrases(phrases, { ...o, t0: 0 });
-  const id = engine.schedule({ gestures: plan.gestures.map((g: Gesture) => ({ ...g, targets: { ...g.targets } })), segments: plan.segments, end: plan.end });
+  const id = engine.schedule({
+    gestures: plan.gestures.map((g: Gesture) => ({ ...g, targets: { ...g.targets } })),
+    segments: plan.segments,
+    end: plan.end,
+  });
   current = { plan, offset: null, id, transcription: transcribe(phrases), words: wordSpans(phrases, plan) };
   for (const l of listeners) l(current);
   return current;
 }
 
-/** Say text: IPA, or words read as `lang` (English unless said). */
-export async function speakText(text: string, o: { ipa: boolean; lang?: Lang; body: BodyMix; rate: number; f0: number }): Promise<SpokenPlan | null> {
+/** Say text: narrow Sinitic IPA, Jyutping++, Tâi-lô, or fallback G2P. */
+export async function speakText(
+  text: string,
+  o: { ipa: boolean; inputMode?: SiniticInputMode; lang?: Lang; body: BodyMix; rate: number; f0: number },
+): Promise<SpokenPlan | null> {
   if (!text.trim()) return null;
+  const mode: SiniticInputMode | null = o.inputMode ?? (o.ipa ? "ipa" : null);
+  if (mode) {
+    const ipaText = toNarrowIpa(text, mode);
+    const phrases = ipaToPhrases(ipaText);
+    if (!phrases.length) return null;
+    return speakPhrases(phrases, { body: o.body, rate: o.rate, f0: o.f0, siniticIpa: true, englishSpeech: false });
+  }
   let phrases: Phrase[];
-  if (o.ipa) phrases = ipaToPhrases(text);
-  else if (o.lang === "tr") phrases = turkishPhrases(text);
+  if (o.lang === "tr") phrases = turkishPhrases(text);
   else if (o.lang === "fi") phrases = finnishPhrases(text);
   else {
     try {
@@ -107,7 +171,7 @@ export async function speakText(text: string, o: { ipa: boolean; lang?: Lang; bo
     phrases = g2p.toPhrases(text);
   }
   if (!phrases.length) return null;
-  return speakPhrases(phrases, { ...o, englishSpeech: o.ipa || (o.lang ?? "en") === "en" });
+  return speakPhrases(phrases, { body: o.body, rate: o.rate, f0: o.f0, englishSpeech: (o.lang ?? "en") === "en" });
 }
 
 export function stopSpeaking(): void {
@@ -136,21 +200,17 @@ export function spokenWordNow(): { key: string; text: string } | null {
 
 // ---- in the plugin: what Rust is saying
 
-/** `spokenLine` values: bridge's NOT_SPEAKING and SAYING_PAD. */
 const NOT_SPEAKING = -1, SAYING_PAD = -2;
 let spokenSerial = -1;
 
-/** Rust's spoken serial changed: fetch that plan, unless it has been replaced since it started. */
 export async function followSpoken(serial: number, line: number, generation: number, t0: number): Promise<void> {
   if (serial === spokenSerial) return;
   spokenSerial = serial;
-  // what was sounding has stopped, whether or not the reply below is usable
   if (current) cutId = current.id;
   if (line === NOT_SPEAKING) return;
   const r = await fetch(line === SAYING_PAD ? "/speech/pad" : `/speech/${line}`, { cache: "no-store" });
   if (!r.ok) return;
   const got = (await r.json()) as { generation: number; phrases: Phrase[]; plan: Plan };
-  // a plan from another generation isn't what's sounding, and another line may have started by now
   if (got.generation !== generation || serial !== spokenSerial) return;
   current = { plan: got.plan, offset: t0, id: serial, transcription: transcribe(got.phrases), words: wordSpans(got.phrases, got.plan) };
   for (const l of listeners) l(current);

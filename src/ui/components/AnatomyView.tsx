@@ -160,7 +160,7 @@ export function AnatomyView(props: { slots?: SlotsFn; info?: InfoFn; showFormant
     // A grab starts the audio, as the start overlay over the face did (until 704ed2c). The engine
     // is what keeps the tongue out of the palate and makes the sound: without it a drag moved only
     // the drawing, through the skull, in silence. In Play it breathes, as that overlay's button did.
-    if (!st.started) void (st.mode === "play" && !st.hold ? st.toggleBreath() : st.start());
+    if (!st.started) void st.start();
   };
 
   const onMove = (e: React.PointerEvent) => {

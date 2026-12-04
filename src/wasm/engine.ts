@@ -197,6 +197,8 @@ export interface PlanOptions {
   sung?: boolean;
   /** contextual aspiration and weak-vowel timing for English speech or plain IPA Speak input */
   englishSpeech?: boolean;
+  /** narrow Sinitic IPA mode: 3-way stop VOT, unreleased checked codas, relative 5-level Chao tones */
+  siniticIpa?: boolean;
 }
 
 export function planUtterance(segments: Segment[], options: PlanOptions): Plan {

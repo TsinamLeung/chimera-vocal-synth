@@ -177,6 +177,22 @@ export interface Segment {
   glide?: number;
   /** a long sound: this many times the duration rules' length (Turkish's vowel before ğ) */
   length?: number;
+  /** no audible release (IPA ̚, checked-tone coda stops p̚ t̚ k̚) */
+  unreleased?: boolean;
+  /** secondary labialization (IPA ʷ, e.g. kʷ kʷʰ) */
+  labialized?: boolean;
+  /** syllabic consonant (IPA ̩ / ̍, e.g. m̩ n̩ ŋ̍) */
+  syllabic?: boolean;
+  /** creaky / glottalized phonation (IPA ̰ / ˀ) */
+  creaky?: boolean;
+  /** prenasalized voiced stop/affricate onset (ᵐb ⁿd ᵑg) */
+  prenasal?: boolean;
+  /** Chao 5-level tone points (1..=5) */
+  tone?: number[];
+  /** narrow front/back articulatory shift (+ fronted ̟, - retracted ̠) */
+  frontShift?: number;
+  /** narrow height articulatory shift (+ raised ̝, - lowered ̞) */
+  heightShift?: number;
 }
 
 /** What the engine will not say as written in a piece of IPA text (see `skippedIpa`). */

@@ -54,31 +54,48 @@ fn table(ipa: &str) -> Option<(f64, f64)> {
         "y" => (155.0, 55.0),
         "ø" => (190.0, 70.0),
         "ɯ" => (135.0, 40.0),
+        // Sinitic / narrow IPA vowels
+        "ɐ" => (135.0, 55.0),
+        "œ" => (185.0, 70.0),
+        "ɤ" => (185.0, 70.0),
+        "ɵ" => (160.0, 65.0),
+        "ʏ" => (135.0, 45.0),
+        "ʉ" => (170.0, 60.0),
+        "ɘ" => (145.0, 55.0),
+        "ɜ" => (160.0, 65.0),
+        "ɞ" => (165.0, 65.0),
+        "ɶ" => (220.0, 80.0),
+        "ᴀ" => (230.0, 80.0),
+        "ᴇ" => (170.0, 65.0),
+        "ɿ" | "ʅ" | "ʮ" | "ʯ" => (165.0, 65.0),
         // Finnish diphthongs (shared duration before `plan_timed` splits them 55/45 in speech)
         "ie" | "ʊɔ" | "yœ" | "ɑ̠i" | "ɑ̠u̝" | "oi" | "ou̝" | "æ̞i" | "œi" | "u̝i" | "yi" | "æ̞y" | "œy" | "eu̝" | "iu̝" | "ey" | "iy" => (230.0, 120.0),
         // consonants
         "p" => (85.0, 50.0),
         "t" | "t̪" => (75.0, 50.0),
         "k" => (80.0, 60.0),
-        "b" => (85.0, 60.0),
-        "d" => (75.0, 50.0),
-        "g" => (80.0, 60.0),
-        "ʔ" => (40.0, 30.0),
+        "b" | "ɓ" => (85.0, 60.0),
+        "d" | "d̪" | "ɗ" => (75.0, 50.0),
+        "ʄ" => (80.0, 55.0),
+        "g" | "ɠ" => (80.0, 60.0),
+        "ʔ" => (45.0, 30.0),
         // not Klatt's 70/50 and 50/30, which can't hold a closure and its frication (his /t/ alone is 75):
         // the TSP speakers' phones, /tʃ/ 125-140 ms and /dʒ/ 100-110, with Klatt's ratios of minimum to inherent
         "tʃ" => (125.0, 88.0),
         "dʒ" => (100.0, 60.0),
+        "ts" | "tɕ" | "tʂ" => (120.0, 82.0),
+        "dz" | "dʑ" | "dʐ" => (95.0, 58.0),
         "f" => (100.0, 80.0),
         "v" => (60.0, 40.0),
         "θ" => (90.0, 60.0),
         "ð" => (50.0, 30.0),
-        "s" => (105.0, 60.0),
-        "z" => (75.0, 40.0),
+        "s" | "ɕ" | "ʂ" | "x" => (105.0, 65.0),
+        "z" | "ʑ" | "ʐ" | "ɣ" => (75.0, 40.0),
         "ʃ" => (105.0, 80.0),
         "ʒ" => (70.0, 40.0),
         "h" => (80.0, 20.0),
         "m" => (70.0, 60.0),
-        "n" => (60.0, 50.0),
+        "n" | "ȵ" => (65.0, 50.0),
         "ŋ" => (95.0, 45.0),
         "l" => (80.0, 40.0),
         "l̪" => (80.0, 45.0),
@@ -114,10 +131,10 @@ pub struct SegInfo {
 
 /// Durations (s) for one phrase of segments (explicit `dur` values are kept).
 pub fn klatt_durations(segs: &[Segment], info: impl Fn(&Segment) -> SegInfo) -> Vec<f64> {
-    speech_durations(segs, info, false)
+    speech_durations(segs, info, false, false)
 }
 
-pub(super) fn speech_durations(segs: &[Segment], info: impl Fn(&Segment) -> SegInfo, english_speech: bool) -> Vec<f64> {
+pub(super) fn speech_durations(segs: &[Segment], info: impl Fn(&Segment) -> SegInfo, english_speech: bool, sinitic_ipa: bool) -> Vec<f64> {
     let n = segs.len();
     let inf: Vec<SegInfo> = segs.iter().map(info).collect();
     // words: index ranges split after wordEnd
@@ -131,13 +148,13 @@ pub(super) fn speech_durations(segs: &[Segment], info: impl Fn(&Segment) -> SegI
     }
     let mut vowels_in_word: BTreeMap<usize, usize> = BTreeMap::new();
     for i in 0..n {
-        if inf[i].vowel {
+        if inf[i].vowel || segs[i].syllabic == Some(true) {
             *vowels_in_word.entry(word[i]).or_insert(0) += 1;
         }
     }
     let mut last_vowel: isize = -1;
     for i in 0..n {
-        if inf[i].vowel {
+        if inf[i].vowel || segs[i].syllabic == Some(true) {
             last_vowel = i as isize;
         }
     }
@@ -148,6 +165,69 @@ pub(super) fn speech_durations(segs: &[Segment], info: impl Fn(&Segment) -> SegI
         .map(|(i, s)| {
             if let Some(d) = s.dur {
                 return d;
+            }
+            if sinitic_ipa {
+                let final_syl = i as isize == last_vowel || (last_vowel >= 0 && word[i] == word[last_vowel as usize]);
+                // Syllabic nasals/laterals (m̩ n̩ ŋ̍) act as full tone-bearing syllable nuclei.
+                if s.syllabic == Some(true) {
+                    let (inh, min) = (190.0, 115.0);
+                    let p = if final_syl { 1.15 } else { 0.92 };
+                    return (min + (inh - min) * p) / 1000.0;
+                }
+                let fallback = inf[i].dur.unwrap_or(0.08);
+                let (inh0, min0) = table(&s.ipa).unwrap_or((1000.0 * fallback, 600.0 * fallback));
+                if inf[i].vowel {
+                    let prev_same_v = i > 0 && word[i - 1] == word[i] && inf[i - 1].vowel;
+                    let next_same_v = i + 1 < n && word[i + 1] == word[i] && inf[i + 1].vowel;
+                    // Medial high glide (i/u/y before another vowel in the same syllable)
+                    if !prev_same_v && next_same_v && matches!(s.ipa.as_str(), "i" | "u" | "y" | "ɪ" | "ʊ") && s.length.is_none() {
+                        return 0.068;
+                    }
+                    let (inh, mut min) = (inh0, min0);
+                    let mut p = if final_syl { 1.12 } else { 0.88 };
+                    if prev_same_v && !next_same_v {
+                        // Falling diphthong offglide
+                        p *= 0.58;
+                        min *= 0.85;
+                    } else if next_same_v && s.length.is_none() {
+                        // Main vowel before an offglide
+                        p *= 0.78;
+                    }
+                    // Following coda consonant in the same syllable
+                    let nx = if i + 1 < n && word[i + 1] == word[i] && !inf[i + 1].vowel { Some((&segs[i + 1], inf[i + 1])) } else { None };
+                    if let Some((nx_s, nx_i)) = nx {
+                        let is_checked = nx_s.unreleased == Some(true)
+                            || (nx_s.aspirated != Some(true)
+                                && (nx_i.manner == Some(Manner::Stop) && nx_i.voiced != Some(true)
+                                    || nx_s.ipa == "ʔ"));
+                        if is_checked {
+                            // Checked-tone (入聲) nucleus shortening; explicit `ː` length still expands after.
+                            p *= 0.56;
+                            min *= 0.80;
+                        } else if nx_i.manner == Some(Manner::Nasal) {
+                            p *= 0.80;
+                        }
+                    }
+                    let d = (min + (inh - min) * p).max(65.0);
+                    return d / 1000.0;
+                }
+                // Consonants in Sinitic IPA mode
+                let prev_same_v = i > 0 && word[i - 1] == word[i] && inf[i - 1].vowel;
+                let next_same_v = i + 1 < n && word[i + 1] == word[i] && inf[i + 1].vowel;
+                let is_coda_stop = s.unreleased == Some(true)
+                    || (inf[i].manner == Some(Manner::Stop)
+                        && inf[i].voiced != Some(true)
+                        && s.aspirated != Some(true)
+                        && prev_same_v
+                        && !next_same_v);
+                if is_coda_stop {
+                    return 0.075;
+                }
+                if inf[i].manner == Some(Manner::Nasal) && prev_same_v && !next_same_v {
+                    // Coda nasal (-m -n -ŋ) carries the trailing half of the syllable's tone contour
+                    return if final_syl { 0.105 } else { 0.085 };
+                }
+                return (min0 + (inh0 - min0) * 0.90) / 1000.0;
             }
             let fallback = inf[i].dur.unwrap_or(0.08);
             let (inh0, min0) = table(&s.ipa).unwrap_or((1000.0 * fallback, 600.0 * fallback));
@@ -235,11 +315,13 @@ pub(super) fn speech_durations(segs: &[Segment], info: impl Fn(&Segment) -> SegI
         .collect();
     // Klatt transcribes a vowel and its /ɹ/ as one nucleus (/AR/ "bar", /OR/ "boar"...), where the
     // G2P gives two segments: without this the pair gets the vowel's whole span and the /ɹ/'s on top
-    for i in 0..n.saturating_sub(1) {
-        // (a vowel in the next word doesn't make it an onset: "car is" has "car"'s nucleus)
-        let coda = i + 2 >= n || word[i + 2] != word[i + 1] || !inf[i + 2].vowel;
-        if inf[i].vowel && segs[i + 1].ipa == "ɹ" && word[i + 1] == word[i] && coda && segs[i].dur.is_none() && segs[i + 1].dur.is_none() {
-            durs[i] = (durs[i] - durs[i + 1]).max(NUCLEUS_VOWEL_MIN);
+    if !sinitic_ipa {
+        for i in 0..n.saturating_sub(1) {
+            // (a vowel in the next word doesn't make it an onset: "car is" has "car"'s nucleus)
+            let coda = i + 2 >= n || word[i + 2] != word[i + 1] || !inf[i + 2].vowel;
+            if inf[i].vowel && segs[i + 1].ipa == "ɹ" && word[i + 1] == word[i] && coda && segs[i].dur.is_none() && segs[i + 1].dur.is_none() {
+                durs[i] = (durs[i] - durs[i + 1]).max(NUCLEUS_VOWEL_MIN);
+            }
         }
     }
     // a long sound: the rules' duration, so many times over
@@ -250,3 +332,4 @@ pub(super) fn speech_durations(segs: &[Segment], info: impl Fn(&Segment) -> SegI
     }
     durs
 }
+
