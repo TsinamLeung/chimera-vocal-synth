@@ -399,7 +399,7 @@ fn tokenize(input: &str, gaps: &mut Gaps) -> Vec<Segment> {
         if !unread.is_empty() {
             add(&mut gaps.marked, format!("{tok}{unread}"));
         }
-        let prenasal = pending_prenasal && consonant(&tok).is_some_and(|c| c.voicing == Voicing::Voiced && matches!(c.manner, Manner::Stop | Manner::Affricate));
+        let prenasal = pending_prenasal && consonant(&tok).is_some_and(|c| matches!(c.manner, Manner::Stop | Manner::Affricate));
         pending_prenasal = false;
         out.push(Segment {
             ipa: tok,

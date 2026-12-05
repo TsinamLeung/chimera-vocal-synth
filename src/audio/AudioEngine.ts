@@ -44,6 +44,10 @@ export class AudioEngine {
   /** long time-domain window for the waveform scope */
   analyserScope: AnalyserNode | null = null;
   private master: GainNode | null = null;
+  private sourceBus: GainNode | null = null;
+  private dryGain: GainNode | null = null;
+  private wetGain: GainNode | null = null;
+  private wet = 0.18;
   /** "close mic" chain: proximity bass, presence, compression (beatboxers cup the mic) */
   private micIn: AudioNode | null = null;
   private micOn = false;
@@ -145,6 +149,22 @@ export class AudioEngine {
     const master = ctx.createGain();
     master.gain.value = 0.8;
     this.master = master;
+    // dry / wet natural vocal-room reverb bus
+    const sourceBus = ctx.createGain();
+    this.sourceBus = sourceBus;
+    const dryGain = ctx.createGain();
+    const wetGain = ctx.createGain();
+    this.dryGain = dryGain;
+    this.wetGain = wetGain;
+    const convolver = ctx.createConvolver();
+    convolver.buffer = buildRoomImpulse(ctx);
+    const wetTone = ctx.createBiquadFilter();
+    wetTone.type = "lowpass";
+    wetTone.frequency.value = 5600;
+    wetTone.Q.value = 0.5;
+    sourceBus.connect(dryGain).connect(master);
+    sourceBus.connect(convolver).connect(wetTone).connect(wetGain).connect(master);
+    this.applyWet(this.wet, true);
     const analyser = ctx.createAnalyser();
     analyser.fftSize = ANALYSER_SIZE;
     analyser.smoothingTimeConstant = ANALYSER_SMOOTHING;
@@ -174,9 +194,9 @@ export class AudioEngine {
     comp.release.value = 0.12;
     const makeup = ctx.createGain();
     makeup.gain.value = 2.2;
-    shelf.connect(presence).connect(comp).connect(makeup).connect(master);
+    shelf.connect(presence).connect(comp).connect(makeup).connect(sourceBus);
     this.micIn = shelf;
-    node.connect(this.micOn ? shelf : master);
+    node.connect(this.micOn ? shelf : sourceBus);
     master.connect(ctx.destination);
     master.connect(analyser);
     master.connect(fast);
@@ -420,9 +440,9 @@ export class AudioEngine {
     if (inPlugin) return ipc({ type: "mic", on });
     if (on === this.micOn) return;
     this.micOn = on;
-    if (!this.node || !this.master || !this.micIn) return;
+    if (!this.node || !this.sourceBus || !this.micIn) return;
     this.node.disconnect();
-    this.node.connect(on ? this.micIn : this.master);
+    this.node.connect(on ? this.micIn : this.sourceBus);
   }
 
   setBeat(m: { steps?: import("../wasm/types.ts").BeatStep[] | (import("../wasm/types.ts").BeatStep | null)[]; bpm?: number; swing?: number; playing?: boolean; preset?: string | null }): void {
@@ -446,6 +466,26 @@ export class AudioEngine {
   setVolume(v: number): void {
     if (inPlugin) setParam("gain", volumeToDb(v));
     else if (this.master && this.ctx) this.master.gain.setTargetAtTime(v, this.ctx.currentTime, 0.02);
+  }
+
+  setWet(v: number): void {
+    const clamped = Math.max(0, Math.min(1, v));
+    this.wet = clamped;
+    this.applyWet(clamped, false);
+  }
+
+  private applyWet(w: number, immediate: boolean): void {
+    if (!this.ctx || !this.dryGain || !this.wetGain) return;
+    const dry = 1 - 0.35 * w;
+    const wet = w * 0.85;
+    if (immediate) {
+      this.dryGain.gain.value = dry;
+      this.wetGain.gain.value = wet;
+    } else {
+      const now = this.ctx.currentTime;
+      this.dryGain.gain.setTargetAtTime(dry, now, 0.02);
+      this.wetGain.gain.setTargetAtTime(wet, now, 0.02);
+    }
   }
 
   setBody(body: BodyMix): void {
@@ -492,6 +532,55 @@ export class AudioEngine {
     if (typeof requestAnimationFrame === "function") requestAnimationFrame(flush);
     else setTimeout(flush, 16);
   }
+}
+
+/** Synthesize a clean, warm stereo vocal-booth / small-room impulse response (~0.65 s). */
+function buildRoomImpulse(ctx: AudioContext): AudioBuffer {
+  const sr = ctx.sampleRate;
+  const dur = 0.65;
+  const len = Math.floor(sr * dur);
+  const buf = ctx.createBuffer(2, len, sr);
+  let seed = 0x51a7c3d1;
+  const rand = () => {
+    seed = (seed * 1664525 + 1013904223) >>> 0;
+    return (seed / 0xffffffff) * 2 - 1;
+  };
+  for (let ch = 0; ch < 2; ch++) {
+    const data = buf.getChannelData(ch);
+    let lp = 0;
+    // Soft early-reflection pre-delay (~7 ms) + smooth diffuse exponential tail
+    const preDelay = Math.floor(sr * (ch === 0 ? 0.007 : 0.009));
+    for (let i = preDelay; i < len; i++) {
+      const t = (i - preDelay) / sr;
+      // Smooth fade-in over first 12 ms so early tail doesn't comb-filter dry transients
+      const onset = Math.min(1, t / 0.012);
+      const decay = Math.exp(-t / 0.145);
+      // Gentle progressive high-frequency air damping
+      const a = 0.32 * Math.exp(-t * 2.5) + 0.08;
+      lp += a * (rand() - lp);
+      data[i] = lp * onset * decay * 0.62;
+    }
+    // Subtle natural room early reflections
+    const taps: [number, number][] =
+      ch === 0
+        ? [
+            [0.011, 0.24],
+            [0.019, -0.18],
+            [0.029, 0.14],
+            [0.041, -0.10],
+          ]
+        : [
+            [0.013, -0.22],
+            [0.022, 0.17],
+            [0.033, -0.13],
+            [0.047, 0.09],
+          ];
+    for (const [ms, amp] of taps) {
+      const idx = Math.floor(ms * sr);
+      if (idx < len) data[idx] += amp * 0.45;
+    }
+  }
+  return buf;
 }
 
 export const engine = new AudioEngine();

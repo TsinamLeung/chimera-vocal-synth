@@ -68,7 +68,7 @@ export function mouthWords(
     for (const { word: wd, left } of trail) {
       const age = left === null ? 0 : clock - left;
       const u = Math.min(1, age / FADE);
-      const text = wd.text.toUpperCase();
+      const text = wd.text;
       ctx.font = hfont(base, "m");
       const wide = ctx.measureText(text).width * 1.08;
       // label() draws nothing under LABEL_MIN: a word that wouldn't fit in front of the mouth even

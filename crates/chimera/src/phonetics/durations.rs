@@ -74,10 +74,10 @@ fn table(ipa: &str) -> Option<(f64, f64)> {
         "p" => (85.0, 50.0),
         "t" | "t̪" => (75.0, 50.0),
         "k" => (80.0, 60.0),
-        "b" | "ɓ" => (85.0, 60.0),
-        "d" | "d̪" | "ɗ" => (75.0, 50.0),
-        "ʄ" => (80.0, 55.0),
-        "g" | "ɠ" => (80.0, 60.0),
+        "b" => (85.0, 60.0),
+        "d" | "d̪" => (75.0, 50.0),
+        "g" => (80.0, 60.0),
+        "ɓ" | "ɗ" | "ʄ" | "ɠ" => (96.0, 74.0),
         "ʔ" => (45.0, 30.0),
         // not Klatt's 70/50 and 50/30, which can't hold a closure and its frication (his /t/ alone is 75):
         // the TSP speakers' phones, /tʃ/ 125-140 ms and /dʒ/ 100-110, with Klatt's ratios of minimum to inherent
@@ -183,15 +183,18 @@ pub(super) fn speech_durations(segs: &[Segment], info: impl Fn(&Segment) -> SegI
                     if !prev_same_v && next_same_v && matches!(s.ipa.as_str(), "i" | "u" | "y" | "ɪ" | "ʊ") && s.length.is_none() {
                         return 0.068;
                     }
-                    let (inh, mut min) = (inh0, min0);
+                    // Keep Sinitic vowels in a natural syllable-timed band instead of Klatt's
+                    // long English tense-vowel inherent durations (220-240 ms), so short vowels
+                    // stay normal and `ː` long vowels sit just slightly longer.
+                    let (inh, mut min) = (inh0.min(150.0), min0.min(62.0));
                     let mut p = if final_syl { 1.12 } else { 0.88 };
                     if prev_same_v && !next_same_v {
                         // Falling diphthong offglide
                         p *= 0.58;
                         min *= 0.85;
-                    } else if next_same_v && s.length.is_none() {
+                    } else if next_same_v {
                         // Main vowel before an offglide
-                        p *= 0.78;
+                        p *= if s.length.is_some() { 0.84 } else { 0.78 };
                     }
                     // Following coda consonant in the same syllable
                     let nx = if i + 1 < n && word[i + 1] == word[i] && !inf[i + 1].vowel { Some((&segs[i + 1], inf[i + 1])) } else { None };
@@ -208,7 +211,23 @@ pub(super) fn speech_durations(segs: &[Segment], info: impl Fn(&Segment) -> SegI
                             p *= 0.80;
                         }
                     }
-                    let d = (min + (inh - min) * p).max(65.0);
+                    let mut d = (min + (inh - min) * p).max(65.0);
+                    // Aspiration (and labialized release like kʷʰ) consumes the start of the
+                    // following vowel's time slot: give that VOT back so the vowel itself always
+                    // gets full modal voicing even before a following voiceless consonant (kʷʰaː faː).
+                    if i > 0 && word[i - 1] == word[i] && !inf[i - 1].vowel {
+                        let pv_s = &segs[i - 1];
+                        let pv_i = inf[i - 1];
+                        if pv_s.aspirated == Some(true)
+                            && matches!(pv_i.manner, Some(Manner::Stop | Manner::Affricate))
+                        {
+                            d += if pv_s.labialized == Some(true) { 55.0 } else { 42.0 };
+                        } else if pv_s.labialized == Some(true) {
+                            d += 25.0;
+                        } else if matches!(pv_s.ipa.as_str(), "ȵ" | "ɲ") {
+                            d += 25.0;
+                        }
+                    }
                     return d / 1000.0;
                 }
                 // Consonants in Sinitic IPA mode
@@ -227,7 +246,18 @@ pub(super) fn speech_durations(segs: &[Segment], info: impl Fn(&Segment) -> SegI
                     // Coda nasal (-m -n -ŋ) carries the trailing half of the syllable's tone contour
                     return if final_syl { 0.105 } else { 0.085 };
                 }
-                return (min0 + (inh0 - min0) * 0.90) / 1000.0;
+                let mut d = min0 + (inh0 - min0) * 0.90;
+                // Prenasalized stops (ᵐb ⁿd ᵑg ᵐp ⁿt ᵑk): brief nasal lead-in + firm oral stop closure
+                if s.prenasal == Some(true) {
+                    d += 18.0;
+                }
+                // Tight onset consonant cluster (e.g. ld before a vowel): keep both halves cohesive
+                let prev_onset_c = i > 0 && word[i - 1] == word[i] && !inf[i - 1].vowel && !prev_same_v;
+                let next_onset_c = i + 1 < n && word[i + 1] == word[i] && !inf[i + 1].vowel && !prev_same_v;
+                if prev_onset_c || next_onset_c {
+                    d *= 0.68;
+                }
+                return d / 1000.0;
             }
             let fallback = inf[i].dur.unwrap_or(0.08);
             let (inh0, min0) = table(&s.ipa).unwrap_or((1000.0 * fallback, 600.0 * fallback));
@@ -325,9 +355,15 @@ pub(super) fn speech_durations(segs: &[Segment], info: impl Fn(&Segment) -> SegI
         }
     }
     // a long sound: the rules' duration, so many times over
-    for (d, s) in durs.iter_mut().zip(segs) {
+    for (i, (d, s)) in durs.iter_mut().zip(segs).enumerate() {
         if let (None, Some(k)) = (s.dur, s.length) {
-            *d *= k;
+            let eff_k = if sinitic_ipa && inf[i].vowel {
+                // Cantonese/Sinitic `ː` (1.7) → ~1.20×, `ˑ` (1.3) → ~1.08×: slightly longer than short vowels
+                1.0 + (k - 1.0) * 0.28
+            } else {
+                k
+            };
+            *d *= eff_k;
         }
     }
     durs

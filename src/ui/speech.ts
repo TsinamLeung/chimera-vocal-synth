@@ -102,7 +102,7 @@ export function transcribe(phrases: { segments: Segment[]; intonation?: string }
         let tok = "";
         if (s.stress === 1) tok += "ˈ";
         else if (s.stress === 2) tok += "ˌ";
-        if (s.prenasal) tok += s.ipa === "b" ? "ᵐ" : s.ipa === "g" ? "ᵑ" : "ⁿ";
+        if (s.prenasal) tok += s.ipa === "b" || s.ipa === "p" ? "ᵐ" : s.ipa === "g" || s.ipa === "k" ? "ᵑ" : "ⁿ";
         tok += s.ipa;
         if (s.nasalized) tok += "\u0303";
         if (s.syllabic) tok += s.ipa === "ŋ" ? "\u030D" : "\u0329";

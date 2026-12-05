@@ -45,6 +45,8 @@ function nasalizeIpa(ipa: string): string {
 
 /** Longest-first Jyutping++ initials (standard LSHK 19 + Yue dialect J++ extensions). */
 const JPP_INITIALS: [string, string][] = [
+  ["nggw", "ᵑgʷ"],
+  ["ngg", "ᵑg"],
   ["ngw", "ŋʷ"],
   ["tsh", "tsʰ"],
   ["gw", "kʷ"],
@@ -63,10 +65,13 @@ const JPP_INITIALS: [string, string][] = [
   ["sh", "ʃ"],
   ["dz", "dz"],
   ["ts", "ts"],
+  ["mb", "ᵐb"],
+  ["nd", "ⁿd"],
+  ["ld", "ld"],
+  ["lt", "lt"],
   ["bb", "ɓ"],
-  ["mb", "ɓ"],
   ["dd", "ɗ"],
-  ["nd", "ɗ"],
+  ["gg", "ɠ"],
   ["bh", "b"],
   ["dh", "d"],
   ["gh", "g"],
@@ -575,59 +580,17 @@ export interface SiniticPreset {
 
 export const SINITIC_PRESETS: SiniticPreset[] = [
   {
-    id: "vot-3way",
-    label: "VOT: p pʰ b · t tʰ d · k kʰ g",
-    mode: "ipa",
-    text: "pa˥˥ pʰa˥˥ ba˥˥ | ta˥˥ tʰa˥˥ da˥˥ | ka˥˥ kʰa˥˥ ga˥˥",
-  },
-  {
-    id: "checked-codas",
-    label: "Coda: -p̚ -t̚ -k̚ -ʔ · -pʰ",
-    mode: "ipa",
-    text: "sɐp̚˥ pɑːt̚˧ lʊk̚˨ aʔ˧˨ | sapʰ˥",
-  },
-  {
-    id: "southern-min-ipa",
-    label: "Southern Min · IPA",
-    mode: "ipa",
-    text: "li˥˩ ho˥˩ bo˨˦? tɕiaʔ˥ pa˥˩ bue˧˧?",
-  },
-  {
-    id: "southern-min-nasal",
-    label: "Southern Min · Ṽ & m̩ ŋ̍",
-    mode: "ipa",
-    text: "sã˥˥ pĩ˥˥ tʰĩ˥˥ | m̩˧˧ ŋ̍˨˦ ᵐba˥˥ ᵑga˨˩",
-  },
-  {
-    id: "hainan-min",
-    label: "Hainan Min · ɓ ɗ",
-    mode: "ipa",
-    text: "ɓa˨˦ ɗa˨˩ ha˥˥ | ɓak̚˥ ɗit̚˧ ʔok̚˧",
-  },
-  {
-    id: "leizhou-min",
-    label: "Leizhou Min · ɓ ɗ -p̚ -t̚ -k̚",
-    mode: "ipa",
-    text: "ɓoi˧˥ ɗau˨˩ ki˨˦ | tɕiap̚˥ ɓat̚˧ lak̚˨",
-  },
-  {
-    id: "cantonese-ipa",
-    label: "Cantonese · IPA",
-    mode: "ipa",
-    text: "kʷɔːŋ˧˥ tɐu˥˥ waː˨˨ | sɵy˧˥ hœːŋ˥˥ ŋ̍˩˧ m̩˨˩",
-  },
-  {
     id: "jyutping-pp",
-    label: "Jyutping++ · J++",
+    label: "Jyutping++",
     mode: "jyutping",
     text: "gwong2 zau1 waa6, nei5 hou2 maa3? slaa1 njin4 bbaa1",
   },
   {
     id: "tailo-5level",
-    label: "Tâi-lô · 5-level",
+    label: "Tâi-lô",
     mode: "tailo",
     text: "li51-ho51-bo24? tsiah:5 pa51 bue33? sann55-tsap32-peh:5",
   },
 ];
 
-export const DEFAULT_SINITIC_IPA = SINITIC_PRESETS[2].text;
+export const DEFAULT_SINITIC_IPA = jyutpingPlusPlusToIpa("gwong2 zau1 waa6, nei5 hou2 maa3?");

@@ -459,7 +459,7 @@ export class AnatomyRenderer {
     const lipsX = Math.max(this.P(end.inner)[0], this.P(end.outer)[0]);
     const atLips = lipsX - Math.max(x0, x1) < 1.5 * this.pxPerCm;
     const lx = atLips ? Math.min(x0, x1) - 10 : Math.max(x0, x1) + 10, ly = Math.min(y0, y1) - 4;
-    label(ctx, ma <= 0.0005 ? "CLOSED" : `${ma.toFixed(2)} CM²`, lx, ly, { size: 11, color: V.white, ls: 0.12, align: atLips ? "right" : "left" });
+    label(ctx, ma <= 0.0005 ? "Closed" : `${ma.toFixed(2)} cm²`, lx, ly, { size: 11, color: V.white, ls: 0.08, align: atLips ? "right" : "left" });
   }
 
   private drawHandles(ctx: CanvasRenderingContext2D, model: VoiceModel, f: HumanFrame, a: HumanArtic, hover: HandleId | null, drag: HandleId | null): void {
@@ -471,7 +471,7 @@ export class AnatomyRenderer {
       handle(ctx, x, y, colour[h.id], size[h.id] + (active ? 2 : 0), active ? 1 : 0.9);
       if (active) {
         ring(ctx, x, y, 28, colour[h.id], 1, { alpha: 0.75 });
-        label(ctx, h.label.toUpperCase(), x + 32, y - 18, { size: 12, color: colour[h.id], ls: 0.18 });
+        label(ctx, h.label, x + 32, y - 18, { size: 12, color: colour[h.id], ls: 0.1 });
       }
     }
   }

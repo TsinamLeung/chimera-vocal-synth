@@ -235,10 +235,10 @@ export function AnatomyView3D(props: { slots?: SlotsFn; info?: InfoFn; showForma
         cssScale(ctx, w, h);
         if (r.caliper) {
           const [cx, cy] = r.project(r.caliper.x, r.caliper.y, r.caliper.z);
-          label(ctx, r.caliper.area <= 0.0005 ? "CLOSED" : `${r.caliper.area.toFixed(2)} CM²`, cx + 10, cy - 6, { size: 11, color: V.white, ls: 0.12 });
+          label(ctx, r.caliper.area <= 0.0005 ? "Closed" : `${r.caliper.area.toFixed(2)} cm²`, cx + 10, cy - 6, { size: 11, color: V.white, ls: 0.08 });
         }
         if (readouts) {
-          const info = infoRef.current(m, f, tele).map((s) => s.toUpperCase());
+          const info = infoRef.current(m, f, tele);
           const slots = slotsRef.current(m, a, f, formants, tele);
           drawReadouts(ctx, { w, h, compact: r.compact, slotX: w - Math.min(340, w * 0.42), slotY: h - Math.min(236, h * 0.3) }, formantsRef.current ? formants : [], info, slots);
         }

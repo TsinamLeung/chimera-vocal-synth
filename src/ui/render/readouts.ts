@@ -36,7 +36,7 @@ export function drawReadouts(ctx: CanvasRenderingContext2D, layout: ReadoutLayou
       label(ctx, lab, fx - 78, y + i * 22, { size: 12, color: V.amber, ls: 0.12 });
       label(ctx, String(Math.round(formants[i])), fx, y + i * 22, { size: 15, color: V.amber, align: "right", ls: 0.08 });
     });
-    label(ctx, "HZ", fx, y + 64, { size: LABEL_MIN, color: V.amber, align: "right" });
+    label(ctx, "Hz", fx, y + 64, { size: LABEL_MIN, color: V.amber, align: "right" });
     y += 110;
   }
   for (const s of info) {
@@ -51,11 +51,11 @@ export function drawReadouts(ctx: CanvasRenderingContext2D, layout: ReadoutLayou
   slots.slice(0, 4).forEach((s, i) => {
     const cx = gx0 + (i % 2) * cellW, cy = gy0 + Math.floor(i / 2) * cellH;
     dot(ctx, cx + 6, cy + 4, 4, s.color);
-    label(ctx, s.label.toUpperCase(), cx + 16, cy + 8, { size: 11, color: s.color, ls: 0.2 });
+    label(ctx, s.label, cx + 16, cy + 8, { size: 11, color: s.color, ls: 0.12 });
     const by = cy + 18 + big * 1.1;
     if (s.ipa) ipaGlyph(ctx, cx + big * 0.6, by, s.value, big * 1.45, s.color);
-    else label(ctx, s.value.toUpperCase(), cx, by, { size: s.value.length > 3 ? big * 0.82 : big, color: s.color, weight: "m", ls: 0.04 });
-    if (s.unit) label(ctx, s.unit.toUpperCase(), s.ipa ? cx + big * 1.5 : cx + (s.value.length > 3 ? 0 : big * 1.64), s.ipa || s.value.length <= 3 ? by : by + 18, { size: 11, color: s.color, ls: 0.16 });
+    else label(ctx, s.value, cx, by, { size: s.value.length > 3 ? big * 0.82 : big, color: s.color, weight: "m", ls: 0.03 });
+    if (s.unit) label(ctx, s.unit, s.ipa ? cx + big * 1.5 : cx + (s.value.length > 3 ? 0 : big * 1.64), s.ipa || s.value.length <= 3 ? by : by + 18, { size: 11, color: s.color, ls: 0.1 });
   });
 }
 
@@ -78,10 +78,10 @@ function drawReadoutsCompact(ctx: CanvasRenderingContext2D, layout: ReadoutLayou
   four.forEach((s, i) => {
     const cx = 12 + i * cw;
     dot(ctx, cx + 4, y0, 3, s.color);
-    label(ctx, s.label.toUpperCase(), cx + 12, y0 + 3, { size: LABEL_MIN, color: s.color, ls: 0.14 });
+    label(ctx, s.label, cx + 12, y0 + 3, { size: LABEL_MIN, color: s.color, ls: 0.1 });
     const by = y0 + 18 + big;
     if (s.ipa) ipaGlyph(ctx, cx + big * 0.5, by, s.value, big * 1.4, s.color);
-    else label(ctx, s.value.toUpperCase(), cx, by, { size: s.value.length > 3 ? big * 0.62 : big, color: s.color, weight: "m", ls: 0.02 });
-    if (s.unit) label(ctx, s.unit.toUpperCase(), cx, by + 16, { size: LABEL_MIN, color: s.color, ls: 0.14 });
+    else label(ctx, s.value, cx, by, { size: s.value.length > 3 ? big * 0.62 : big, color: s.color, weight: "m", ls: 0.02 });
+    if (s.unit) label(ctx, s.unit, cx, by + 16, { size: LABEL_MIN, color: s.color, ls: 0.1 });
   });
 }

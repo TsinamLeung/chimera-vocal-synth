@@ -19,6 +19,8 @@ function TopBar() {
   const startError = useStore((s) => s.startError);
   const volume = useStore((s) => s.volume);
   const setVolume = useStore((s) => s.setVolume);
+  const wet = useStore((s) => s.wet);
+  const setWet = useStore((s) => s.setWet);
   const light = useStore((s) => s.lightAudio);
   const [load, setLoad] = useState(0);
   const [stopped, setStopped] = useState<string | null>(null);
@@ -37,6 +39,20 @@ function TopBar() {
         <span className="tagline">Sinitic IPA</span>
       </div>
       <div className="topbar-right">
+        {!inPlugin && (
+          <label className="volume" title="Room ambience mix (0 % dry anechoic – 100 % wet room)">
+            <span>Wet {Math.round(wet * 100)}%</span>
+            <input
+              type="range"
+              min={0}
+              max={1}
+              step={0.01}
+              value={wet}
+              onChange={(e) => setWet(Number(e.target.value))}
+              style={{ "--pos": `${wet * 100}%` } as React.CSSProperties}
+            />
+          </label>
+        )}
         <label className="volume">
           <span>Volume</span>
           <input

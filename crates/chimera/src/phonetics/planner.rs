@@ -498,7 +498,7 @@ pub fn plan_utterance(input: &[Segment], o: &PlanOptions) -> Plan {
                     if s.aspirated == Some(true) {
                         // Explicit ʰ always aspirates (both onset and explicit coda -pʰ/-tʰ/-kʰ)
                         aspirated = Some(true);
-                        vot = s.vot.or(Some(0.080));
+                        vot = s.vot.or(Some(0.060));
                         unreleased = Some(false);
                     } else if s.unreleased == Some(true) || (prev_same_vowel && (at_end || !next_same_vowel)) {
                         // Checked-tone coda stop (-p̚ -t̚ -k̚ or bare final -p -t -k): unreleased, no glottal open
@@ -512,7 +512,7 @@ pub fn plan_utterance(input: &[Segment], o: &PlanOptions) -> Plan {
                 } else if p.voicing == Voicing::Voiceless && p.manner == Manner::Affricate {
                     if s.aspirated == Some(true) {
                         aspirated = Some(true);
-                        vot = s.vot.or(Some(0.080));
+                        vot = s.vot.or(Some(0.060));
                     } else {
                         aspirated = Some(false);
                     }
@@ -732,11 +732,14 @@ pub fn plan_timed<'a>(input: impl Iterator<Item = TimedSegment<'a>>, o: &PlanOpt
         let is_unreleased = def.manner == Manner::Stop && s.unreleased == Some(true);
         let mut add_oral = |tg: &ArticPatch, a: f64, b: f64, speed: f64, label: &str| oral_gestures_into(def, tg, a, b, speed, label, gestures);
         match def.manner {
-            // Unreleased checked-tone coda stop (-p̚ -t̚ -k̚): hold the oral seal past t1 so it
-            // stays completely closed while glottal closure silences phonation (no burst release).
+            // Unreleased checked-tone coda stop (-p̚ -t̚ -k̚): snap the oral seal shut promptly
+            // (avoiding the 19 ms alveolar delay that leaked a devoiced [θ]/[tʰ] slit) and hold
+            // past pressure shutoff so nothing bursts open on release.
             Manner::Stop if is_unreleased => {
-                let start = t0 + js_min(stop_closure_delay(def.place, prev_seg), js_max(0.0, dur - 0.02));
-                add_oral(&def.targets, start, t1 + 0.035, 1.55, def.ipa);
+                let is_final = i + 1 == segs.len() || segs[i + 1].ipa == "_";
+                let start = t0 + js_min(0.005, js_max(0.0, dur - 0.02));
+                let hold_past = if is_final { 0.065 } else { 0.015 };
+                add_oral(&def.targets, start, t1 + hold_past, 2.2, def.ipa);
             }
             // a stop that closes behind another stop's closure, its articulator already placed by
             // the segment before that (the tip raised for /ɹ/ in "sharp tree"), reaches contact
@@ -744,9 +747,18 @@ pub fn plan_timed<'a>(input: impl Iterator<Item = TimedSegment<'a>>, o: &PlanOpt
             // closure opened, and the tongue then pumped the air shut between the two closures
             // The delay leaves the closure 30 ms before its release (its 10 ms minimum hold and
             // its ~20 ms early release), so a short sung stop isn't pushed past its own end.
+            Manner::Stop if matches!(def.ipa, "ɓ" | "ɗ" | "ʄ" | "ɠ") => {
+                // Seal promptly at t0 so the full closure builds rarefaction under the downward
+                // larynx piston, then snap open crisply at t1 for the hollow inward implosive pop.
+                add_oral(&def.targets, t0, t1, 2.4, def.ipa);
+            }
             Manner::Stop if pre_placed_behind_closure(&segs, i) => add_oral(&def.targets, t0 + js_min(PLACED_CLOSURE_DELAY, js_max(0.0, dur - 0.03)), t1, 1.55, def.ipa),
             Manner::Stop => add_oral(&def.targets, t0 + js_min(stop_closure_delay(def.place, prev_seg), js_max(0.0, dur - 0.03)), t1, 1.55, def.ipa),
-            Manner::Nasal => add_oral(&def.targets, t0 + js_min(nasal_closure_delay(def.place), js_max(0.0, dur - 0.03)), t1, 1.55, def.ipa),
+            Manner::Nasal => {
+                let is_final = o.sinitic_ipa && (i + 1 == segs.len() || segs[i + 1].ipa == "_");
+                let hold_end = if is_final { t1 + 0.055 } else { t1 };
+                add_oral(&def.targets, t0 + js_min(nasal_closure_delay(def.place), js_max(0.0, dur - 0.03)), hold_end, 1.55, def.ipa);
+            }
             Manner::Tap => add_oral(&def.targets, t0, t1, 2.8, def.ipa),
             Manner::Trill => {
                 // driven trill: the articulator strikes the place and is pulled back between
@@ -767,14 +779,26 @@ pub fn plan_timed<'a>(input: impl Iterator<Item = TimedSegment<'a>>, o: &PlanOpt
                 }
             }
             Manner::Affricate => {
-                let split = t0 + dur * AFFRICATE_CLOSURE;
-                add_oral(&def.targets, t0, split, 2.0, def.ipa);
-                // the release is the fricative's own gesture, not a contact release's: it takes
-                // the fricative's articulators (the jaw too) and holds to the span's end, where
-                // the folds have closed (below). Its 8 ms lead hands over from the closure. A span
-                // squeezed under 33 ms (a fast sung note) starts it with the span, not before.
-                if let Some(rel) = def.release.and_then(|r| phoneme(r, body)) {
-                    oral_gestures_into(&rel, &rel.targets, js_max(t0, split - 0.015), t1, 1.4, def.ipa, gestures);
+                if o.sinitic_ipa {
+                    // Hold an uncontested airtight stop closure (~52% of span) so intraoral pressure
+                    // builds fully before the fricative target pulls the tongue away, producing a
+                    // crisp plosive [t] burst into tight sibilant release (never smearing into [s]).
+                    let split = t0 + dur * 0.52;
+                    add_oral(&def.targets, t0, split, 2.4, def.ipa);
+                    if let Some(rel) = def.release.and_then(|r| phoneme(r, body)) {
+                        let rel_a = js_min(t1 - 0.015, split + 0.020);
+                        oral_gestures_into(&rel, &rel.targets, rel_a, t1, 1.8, def.ipa, gestures);
+                    }
+                } else {
+                    let split = t0 + dur * AFFRICATE_CLOSURE;
+                    add_oral(&def.targets, t0, split, 2.0, def.ipa);
+                    // the release is the fricative's own gesture, not a contact release's: it takes
+                    // the fricative's articulators (the jaw too) and holds to the span's end, where
+                    // the folds have closed (below). Its 8 ms lead hands over from the closure. A span
+                    // squeezed under 33 ms (a fast sung note) starts it with the span, not before.
+                    if let Some(rel) = def.release.and_then(|r| phoneme(r, body)) {
+                        oral_gestures_into(&rel, &rel.targets, js_max(t0, split - 0.015), t1, 1.4, def.ipa, gestures);
+                    }
                 }
             }
             Manner::Fricative | Manner::Approximant | Manner::Lateral => add_oral(&def.targets, t0, t1, 1.3, def.ipa),
@@ -787,17 +811,39 @@ pub fn plan_timed<'a>(input: impl Iterator<Item = TimedSegment<'a>>, o: &PlanOpt
         // speakers' murmur before /d b g/ falls 10-20 ms later than one sealed at 29 (hill-climb log,
         // experiments 25 and 26).
         if def.nasal == Some(true) {
+            let is_final = o.sinitic_ipa && (i + 1 == segs.len() || segs[i + 1].ipa == "_");
             let before_voiced_stop = segs.get(i + 1).and_then(|n| n.def.as_ref()).is_some_and(|d| d.manner == Manner::Stop && d.voicing == Voicing::Voiced);
-            let seal = if before_voiced_stop { t1 - 0.005 } else { t1 - 0.02 };
+            let seal = if is_final {
+                t1 + 0.045
+            } else if before_voiced_stop {
+                t1 - 0.005
+            } else {
+                t1 - 0.02
+            };
             gestures.push(Gesture::new(t0 - 0.02, seal, 0.05, 0.03, 4.0, one(ArticKey::Velum, 0.45)).label("velum"));
         }
-        // prenasalized voiced stop onset (ᵐb ⁿd ᵑg, Southern/Leizhou Min): brief nasal onset before oral stop closure
+        // prenasalized stop onset (ᵐb ⁿd ᵑg / ᵐp ⁿt ᵑk, J++ mb/nd/ngg & Min):
+        // very brief nasal lead-in (~20-25 ms) followed by an active airtight velum seal
+        // well before oral release (and before devoicing on voiceless stops) so it never
+        // smears into a plain [m/n/ŋ].
         if s.prenasal == Some(true) {
-            gestures.push(Gesture::new(t0 - 0.015, t0 + 0.45 * dur, 0.02, 0.02, 4.0, one(ArticKey::Velum, 0.35)).label("prenasal"));
+            let nasal_end = t0 + js_min(0.022, 0.22 * dur);
+            gestures.push(Gesture::new(t0 - 0.010, nasal_end, 0.010, 0.010, 4.5, one(ArticKey::Velum, 0.34)).label("prenasal"));
+            gestures.push(Gesture::new(nasal_end + 0.008, t1 + 0.012, 0.012, 0.015, 8.0, one(ArticKey::Velum, -0.25)).speed(2.2).label("seal"));
         }
-        // implosive larynx-lowering gesture (ɓ ɗ ʄ ɠ, Hainan & Leizhou Min)
+        // Vietnamese / Hainan / Leizhou implosive (ɓ ɗ ʄ ɠ):
+        // 1) Pre-elevate larynx slightly + light pre-glottal catch right as oral closure seals
+        // 2) Rapid downward larynx piston (Larynx → -1.6, Root → +0.65, speed 3.5) DURING the
+        //    sealed closure to rarefy supraglottal air, boosting transglottal prevoicing and
+        //    producing the unmistakable hollow inward implosive pop on release.
         if matches!(def.ipa, "ɓ" | "ɗ" | "ʄ" | "ɠ") {
-            gestures.push(Gesture::new(t0 - 0.015, t1 + 0.015, 0.02, 0.025, 12.0, one(ArticKey::Larynx, -1.35)).label("implosive"));
+            let pre_end = t0 + 0.010;
+            gestures.push(Gesture::new(t0 - 0.028, pre_end, 0.015, 0.010, 20.0, one(ArticKey::Larynx, 0.65)).speed(2.5).label("impl-prep"));
+            gestures.push(Gesture::new(t0 - 0.012, t0 + 0.016, 0.008, 0.010, 5.0, one(ControlKey::CLOSURE, 0.30)).label("impl-glot"));
+            let piston = Targets::default()
+                .with(ArticKey::Larynx, -1.6)
+                .with(ArticKey::Root, 0.65);
+            gestures.push(Gesture::new(t0 + 0.012, t1 + 0.008, 0.014, 0.055, 40.0, piston).speed(3.5).label("implosive"));
         }
         // phonation
         let k2 = 1.0; // abduction is body-scaled in the voice
@@ -811,14 +857,23 @@ pub fn plan_timed<'a>(input: impl Iterator<Item = TimedSegment<'a>>, o: &PlanOpt
         } else if def.glottal == Some(Glottal::Stop) {
             gestures.push(Gesture::new(t0, t1, 0.012, 0.015, 8.0, one(ControlKey::CLOSURE, 1.0)).label("ʔ"));
         } else if is_unreleased {
-            // Checked-tone coda stop (-p̚ -t̚ -k̚): glottal closure shutoff with ZERO glottal abduction.
-            gestures.push(Gesture::new(t0 + 0.005, t1 + 0.025, 0.012, 0.02, 7.0, one(ControlKey::CLOSURE, 0.85)).label("unreleased"));
+            // Checked-tone coda stop (-p̚ -t̚ -k̚): full airtight glottal stop [ʔ] synchronized right
+            // as the oral closure seals (zero premature devoicing, zero [tʰ] release puff).
+            let is_final = i + 1 == segs.len() || segs[i + 1].ipa == "_";
+            let g_end = if is_final { t1 + 0.055 } else { t1 + 0.005 };
+            let r_out = if is_final { 0.025 } else { 0.012 };
+            gestures.push(Gesture::new(t0 + 0.014, g_end, 0.010, r_out, 9.0, one(ControlKey::CLOSURE, 1.0)).label("ʔ"));
         } else if def.voicing == Voicing::Voiceless {
             if def.manner == Manner::Affricate && ((s.aspirated.is_none() && s.vot.is_none()) || (o.sinitic_ipa && s.aspirated == Some(false))) {
-                // apart from the closure on, and together again as the frication ends: in an
-                // unaspirated affricate the frication is the voice onset time, with no [h] after it,
-                // and the vowel keeps its planned length.
-                let g = affricate_folds(t0 + 0.15 * dur, t1).label("aspiration");
+                // apart from the closure on, and together again right as the frication ends:
+                // in an unaspirated affricate the frication is the voice onset time, with no [h] after it.
+                let g = if o.sinitic_ipa {
+                    let g_start = t0 + 0.08 * dur;
+                    let g_end = js_max(g_start + 0.012, t1 - 0.016);
+                    Gesture::new(g_start, g_end, 0.015, 0.012, 6.0, one(ControlKey::ABDUCTION, 0.30)).label("aspiration")
+                } else {
+                    affricate_folds(t0 + 0.15 * dur, t1).label("aspiration")
+                };
                 voiced_again = g.end();
                 gestures.push(g);
             } else if def.manner == Manner::Stop || def.manner == Manner::Affricate {
@@ -829,26 +884,52 @@ pub fn plan_timed<'a>(input: impl Iterator<Item = TimedSegment<'a>>, o: &PlanOpt
                 // make up the rest of the aspiration); a front end's longer or shorter `vot` moves
                 // that by the whole difference, so the voice onset time it asks for is what it gets
                 let ramp_vot = 0.6 * DEFAULT_VOT; // 30 ms accounted for by the 45 ms default ramp-out
-                let past = match (aspirated, s.vot) {
-                    (true, None) => DEFAULT_VOT / rate * 0.4, // as before, to the bit
-                    (true, Some(v)) => js_max(0.0, 0.4 * DEFAULT_VOT + v - DEFAULT_VOT) / rate,
-                    (false, _) if o.sinitic_ipa => 0.002,
-                    (false, _) => 0.012 * 0.4,
-                };
-                // Only when a front end explicitly opts in (`short_ramp: Some(true)`), a short VOT
-                // (< 30 ms) also tightens the glottal closing ramp so the folds open early during
-                // closure (0.36, no [d] bleed) and snap shut on release without an English [tʰ]
-                // breathy tail. In Sinitic narrow IPA mode, bare voiceless unaspirated stops snap
-                // cleanly into modal voicing at release so t / tʰ / d stay distinct.
                 let (open_frac, ramp_in, ramp_out, abd) = match (aspirated, o.sinitic_ipa, s.short_ramp == Some(true), s.vot) {
-                    (true, _, true, Some(v)) if v < ramp_vot => (0.10, 0.035, js_max(0.010, 0.045 * (v / ramp_vot)), 0.36),
-                    (true, _, _, _) => (0.25, 0.035, 0.045, 0.36),
-                    (false, true, _, _) => (0.12, 0.022, 0.014, 0.24),
+                    (true, true, _, _) => (0.20, 0.030, 0.025, 0.34),
+                    (true, false, true, Some(v)) if v < ramp_vot => (0.10, 0.035, js_max(0.010, 0.045 * (v / ramp_vot)), 0.36),
+                    (true, false, _, _) => (0.25, 0.035, 0.045, 0.36),
+                    // Sinitic tenuis p/t/k: prevent prevoicing during closure, then adduct right before
+                    // oral release (while intraoral pressure is equalized) so vocal folds vibrate
+                    // immediately with the vowel (true ~0-5 ms tenuis VOT, zero [h] puff).
+                    (false, true, _, _) => (0.08, 0.015, 0.012, 0.20),
                     (false, false, _, _) => (0.25, 0.035, 0.02, 0.22),
                 };
-                let g = Gesture::new(t0 + open_frac * dur, t1 + past, ramp_in, ramp_out, 6.0, one(ControlKey::ABDUCTION, abd)).label("aspiration");
+                let mut past = match (aspirated, s.vot) {
+                    (true, None) if o.sinitic_ipa => 0.030 / rate,
+                    (true, None) => DEFAULT_VOT / rate * 0.4, // as before, to the bit
+                    (true, Some(v)) if o.sinitic_ipa => js_max(0.012, v - ramp_out) / rate,
+                    (true, Some(v)) => js_max(0.0, 0.4 * DEFAULT_VOT + v - DEFAULT_VOT) / rate,
+                    (false, _) if o.sinitic_ipa => -0.018,
+                    (false, _) => 0.012 * 0.4,
+                };
+                // Never let aspiration swallow the following vowel: always leave room for full voicing
+                if o.sinitic_ipa && aspirated && next_vowel {
+                    if let Some(nx_t) = times.get(i + 1) {
+                        let nx_dur = nx_t.t1 - nx_t.t0;
+                        let max_past = js_max(0.015, nx_dur * 0.36 - ramp_out);
+                        if past > max_past {
+                            past = max_past;
+                        }
+                    }
+                }
+                // For prenasalized voiceless/devoiced stops (ᵐp ⁿt ᵑk), keep the vocal folds
+                // adducted during the brief prenasal lead-in and only devoice during the sealed
+                // oral stop half before release.
+                let open_frac = if s.prenasal == Some(true) { js_max(open_frac, 0.48) } else { open_frac };
+                let g_start = t0 + open_frac * dur;
+                let g_end = js_max(g_start + 0.010, t1 + past);
+                let g = Gesture::new(g_start, g_end, ramp_in, ramp_out, 6.0, one(ControlKey::ABDUCTION, abd)).label("aspiration");
                 voiced_again = g.end();
                 gestures.push(g);
+            } else if def.ipa == "ɬ" {
+                // Voiceless aspirated lateral fricative (Sinitic sl/lh): strong breathy airflow
+                // through the /l/ lateral posture, closing slightly before tip release so the
+                // brief voiced [l] release transition clearly signals a lateral rather than [ʃ].
+                let close_at = js_max(t0 + 0.02, t1 - 0.016);
+                gestures.push(Gesture::new(t0 - 0.005, close_at, 0.020, 0.020, 6.0, one(ControlKey::ABDUCTION, 0.36)).label("ɬ"));
+            } else if o.sinitic_ipa {
+                // Keep preceding vowel voiced right up to the voiceless fricative onset
+                gestures.push(Gesture::new(t0 - 0.005, t1 + 0.004, 0.020, 0.020, 6.0, one(ControlKey::ABDUCTION, 0.3)).label("voiceless"));
             } else {
                 gestures.push(Gesture::new(t0 - 0.015, t1 + 0.005, 0.03, 0.03, 6.0, one(ControlKey::ABDUCTION, 0.3)).label("voiceless"));
             }
@@ -878,20 +959,36 @@ pub fn plan_timed<'a>(input: impl Iterator<Item = TimedSegment<'a>>, o: &PlanOpt
         if s.creaky == Some(true) {
             gestures.push(Gesture::new(t0, t1, 0.02, 0.02, 3.0, one(ControlKey::CLOSURE, 0.25)).label("creaky"));
         }
-        // secondary labialization (ʷ, e.g. Cantonese kʷ kʷʰ gʷ ŋʷ)
+        // secondary labialization (ʷ, e.g. Cantonese kʷ kʷʰ gʷ ŋʷ): round through closure
+        // and initial [w] glide, then release cleanly so the following vowel opens fully.
         if s.labialized == Some(true) {
             let lip = Targets::default()
-                .with(ArticKey::LipProt, 0.95)
-                .with(ArticKey::LipWidth, 0.10)
-                .with(ArticKey::LipAp, 0.35);
-            gestures.push(Gesture::new(t0, voiced_again + 0.035, 0.03, 0.035, 6.0, lip).label("labialized"));
+                .with(ArticKey::LipProt, 0.90)
+                .with(ArticKey::LipWidth, 0.14)
+                .with(ArticKey::LipAp, 0.38);
+            let glide_end = if s.aspirated == Some(true) {
+                t1 + 0.038 / rate
+            } else {
+                t1 + 0.022 / rate
+            };
+            gestures.push(Gesture::new(t0, glide_end, 0.025, 0.032, 6.0, lip).label("labialized"));
         }
         // palatalization: the tongue body goes toward /j/ under the consonant, stays there until the
-        // voice returns, and lets go into the vowel, so the release carries the [j]-like transition
+        // voice returns, and lets go into the vowel, so the release carries the [j]-like transition.
+        // Alveolo-palatal / palatal nasals (ȵ, ɲ — Jyutping++ nj) also hold a brief [j] palatal
+        // offglide past release into the following vowel so they sound clearly like [n+j] / [ȵʲ].
         if s.palatalized == Some(true) {
             if let Some(tg) = palatal_body(def, body) {
                 gestures.push(Gesture::new(t0, voiced_again, PALATAL_RAMP, PALATAL_RAMP, PALATAL_STRENGTH, artic_targets(&tg)).label("palatalized"));
             }
+        } else if matches!(def.ipa, "ȵ" | "ɲ") && next_vowel {
+            let j_glide = Targets::default()
+                .with(ArticKey::TbX, 3.85)
+                .with(ArticKey::TbY, 8.05)
+                .with(ArticKey::Jaw, 0.25)
+                .with(ArticKey::LipProt, 0.0)
+                .with(ArticKey::LipWidth, 0.75);
+            gestures.push(Gesture::new(t0, t1 + 0.042 / rate, 0.025, 0.045, 6.5, j_glide).label("palatal"));
         }
     }
     let open_end = o.open_end == Some(true);
@@ -927,11 +1024,11 @@ pub fn plan_timed<'a>(input: impl Iterator<Item = TimedSegment<'a>>, o: &PlanOpt
     let breath_end = if let_go {
         end + LET_GO_BREATH
     } else if checked_end && !open_end {
-        js_max(o.t0 + breath_at + 0.01, end - 0.008)
+        js_max(o.t0 + breath_at + 0.01, end - 0.018)
     } else {
         end
     };
-    let breath_ramp_out = if open_end { 0.07 } else if checked_end { 0.025 } else { 0.05 };
+    let breath_ramp_out = if open_end { 0.07 } else if checked_end { 0.020 } else { 0.05 };
     gestures.push(Gesture::new(o.t0 + breath_at, breath_end, 0.04, breath_ramp_out, 1.0, one(ControlKey::BREATH, 1.0)).label("breath"));
     // ---- end of the breath group: the folds part as the breath stops, so a final obstruent is
     // released into silence instead of into an added vowel ("cat-uh"). After a spoken vowel or
@@ -943,8 +1040,13 @@ pub fn plan_timed<'a>(input: impl Iterator<Item = TimedSegment<'a>>, o: &PlanOpt
             let at = end + LET_GO_OPEN_AT;
             gestures.push(Gesture::new(at, end + 0.1, LET_GO_OPENING, 0.06, LET_GO_STRENGTH, one(ControlKey::ABDUCTION, 0.22)).label(EXHALE_LABEL));
         } else if checked_end {
-            let at = end + 0.065;
-            gestures.push(Gesture::new(at, end + 0.12, 0.03, 0.06, 6.0, one(ControlKey::ABDUCTION, 0.22)).label(EXHALE_LABEL));
+            let at = end + 0.085;
+            gestures.push(Gesture::new(at, end + 0.14, 0.03, 0.06, 6.0, one(ControlKey::ABDUCTION, 0.22)).label(EXHALE_LABEL));
+        } else if o.sinitic_ipa && sonorant {
+            // Delay exhale past breath fade-out and pressure decay so final vowels and nasal
+            // codas (-m -n -ŋ) fade cleanly to silence with no trailing breath/inhale sound.
+            let at = end + 0.105;
+            gestures.push(Gesture::new(at, end + 0.16, 0.035, 0.06, 6.0, one(ControlKey::ABDUCTION, 0.22)).label(EXHALE_LABEL));
         } else {
             let at = end + if sonorant { 0.045 } else { 0.015 };
             gestures.push(Gesture::new(at, end + 0.1, 0.03, 0.06, 6.0, one(ControlKey::ABDUCTION, 0.22)).label(EXHALE_LABEL));

@@ -27,6 +27,7 @@ interface State {
   artic: HumanArtic;
   tipFree: boolean;
   volume: number;
+  wet: number;
   view: ViewOptions;
   start: () => Promise<void>;
   /** switch the voice to this body (rebuilds its airway) */
@@ -36,12 +37,14 @@ interface State {
   setSource: (v: Partial<VoiceSource>) => void;
   setArtic: (v: Partial<HumanArtic>, tipFree?: boolean) => void;
   setVolume: (v: number) => void;
+  setWet: (v: number) => void;
   setView: (v: Partial<ViewOptions>) => void;
 }
 
 /** Everything the voice plays from, sent to an engine that knows none of it (a new one). */
 function sendState(s: State) {
   engine.setVolume(s.volume);
+  engine.setWet(s.wet);
   if (!sameBody(s.body, PRESETS.male)) engine.setBody(s.body);
   engine.setSource(s.source);
   engine.setArtic(s.artic, s.tipFree);
@@ -64,6 +67,7 @@ export const useStore = create<State>((set, get) => ({
   })(),
   tipFree: true,
   volume: 0.8,
+  wet: 0.18,
   view: { pressure: true, particles: true, grid: false, calipers: true, threeD: false },
   start: () => {
     if (get().started) return Promise.resolve();
@@ -100,6 +104,10 @@ export const useStore = create<State>((set, get) => ({
   setVolume: (v) => {
     set({ volume: v });
     engine.setVolume(v);
+  },
+  setWet: (v) => {
+    set({ wet: v });
+    engine.setWet(v);
   },
   setView: (v) => set((s) => ({ view: { ...s.view, ...v } })),
 }));

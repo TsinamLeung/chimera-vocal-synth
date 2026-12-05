@@ -198,7 +198,7 @@ impl HumanAirway {
             seal_rate: 5.0,
             seal_lo: 0.03,
             seal_hi: 0.4,
-            seal_ease: 0.03,
+            seal_ease: 0.045,
             lip_open_rate: 7.0,
             base: None,
             base_dt: 0.0,
@@ -270,8 +270,13 @@ impl HumanAirway {
                 seal_r + (open_r - seal_r) * u * u * (3.0 - 2.0 * u)
             };
             let lip_r = self.lip_open_rate * k2;
-            // opening rate of section i at area A: the sections ahead of the teeth are the lips'
-            let open_rate = |i: usize, lips_from: usize, area: f64| -> f64 { if i < lips_from { open_r } else { lip_r + (open_r - lip_r) * smooth(lo, 2.0 * lo, area) } };
+            let tongue_r = (self.lip_open_rate * 3.2) * k2;
+            // opening rate of section i at area A: ease both lip and tongue contact separation
+            // across the microscopic seal threshold to prevent wet saliva-like peel clicks
+            let open_rate = |i: usize, lips_from: usize, area: f64| -> f64 {
+                let base_r = if i < lips_from { tongue_r } else { lip_r };
+                base_r + (open_r - base_r) * smooth(lo, 2.0 * lo, area)
+            };
             let clamp_arr = |cur: &mut [f64], old: &[f64], mins: &mut [f64], old_mins: &[f64], lips_from: usize| {
                 for i in 0..cur.len() {
                     let d = cur[i] - old[i];
@@ -323,13 +328,13 @@ impl HumanAirway {
         self.net.set_tube_targets(self.pharynx, &self.ph_areas, Some(ph_sim), Some(&self.ph_min));
         self.net.set_tube_targets(self.oral, &self.or_areas, Some(or_sim), Some(&self.or_min));
         self.net.set_port_target(self.velum_port, f.velum_port);
-        self.update_noise(&f);
+        self.update_noise(&f, a.lateral);
         self.frame = Some(f);
         self.frame.as_ref().unwrap()
     }
 
     /// Register turbulence sources: glottis, narrowest supraglottal constriction, teeth obstacle.
-    fn update_noise(&mut self, f: &HumanFrame) {
+    fn update_noise(&mut self, f: &HumanFrame, lateral: f64) {
         let g = self.noise_gain;
         let mut list = core::mem::take(&mut self.noise_list);
         list.clear();
@@ -349,7 +354,8 @@ impl HumanAirway {
         // narrowest open point: its jet makes frication noise. Every weight below is a smooth function
         // of geometry so sources fade in/out instead of toggling (toggling = audible noise bursts).
         let k2 = self.body.scale * self.body.scale;
-        let w_area = if min_i >= 0 { 1.0 - smooth(0.35 * k2, FRICATION_FADE_AREA * k2, min_a) } else { 0.0 };
+        let w_contact = if min_i >= 0 { smooth(0.002 * k2, 0.018 * k2, min_a) } else { 0.0 };
+        let w_area = if min_i >= 0 { (1.0 - smooth(0.35 * k2, FRICATION_FADE_AREA * k2, min_a)) * w_contact } else { 0.0 };
         if w_area > 0.0 {
             let n_ph_i = n_ph as isize;
             let n_tot = (n_ph + n_or) as isize;
@@ -371,7 +377,12 @@ impl HumanAirway {
             let fwd = to_branch((n_tot - 2).min(min_i + off));
             let bwd = to_branch(0.max(min_i - off));
             if src >= 0 && fwd >= 0 && bwd >= 0 {
-                list.push(NoiseSpec::new(src as usize, fwd as usize, bwd as usize, g.constriction * w_area).band(2600.0, 350.0));
+                // Lateral airflow exits along the sides of the tongue rather than shooting a
+                // midline jet at the front incisors: keep soft lateral constriction turbulence
+                // (slightly warmer band) and suppress the midline sibilant teeth-obstacle source.
+                let lat_blend = smooth(0.15, 0.55, lateral);
+                let top_c = 2600.0 - 550.0 * lat_blend;
+                list.push(NoiseSpec::new(src as usize, fwd as usize, bwd as usize, g.constriction * w_area).band(top_c, 350.0));
                 // obstacle source: a narrow anterior jet impinging on the incisors (sibilants)
                 let s_min = if min_i < n_ph_i { (min_i as f64 + 0.5) * dx_ph } else { self.ph_len + ((min_i - n_ph_i) as f64 + 0.5) * dx_or };
                 let behind = (f.teeth_s - s_min) / self.body.scale;
@@ -379,7 +390,7 @@ impl HumanAirway {
                 // sits 0.7-0.9 cm behind them, /s/'s 1.8-1.9 (hill-climb log, experiment 30)
                 let w_dist = smooth(1.0, 1.5, behind) * (1.0 - smooth(2.6, 4.0, behind));
                 let w_jet = 1.0 - smooth(0.2 * k2, 0.5 * k2, min_a);
-                let wt = w_dist * w_jet;
+                let wt = w_dist * w_jet * (1.0 - lat_blend);
                 if wt > 1e-3 {
                     let teeth_i = n_ph_i + js_min((n_or - 2) as f64, js_max(0.0, js_round((f.teeth_s - self.ph_len) / dx_or))) as isize;
                     let tb = to_branch(teeth_i);
